@@ -10,24 +10,16 @@ from qemu_test import exec_command_and_wait_for_pattern
 
 class Rock5BPlusMachine(LinuxKernelTest):
 
-    ASSET_URL = (
-        'https://github.com/processmission/qemu/releases/download/'
-        'rock-5b-plus-rsdk-b2-qemu1/'
-    )
-    ASSET_KERNEL = Asset(
-        ASSET_URL + 'Image-6.1.43-15-rk2312',
-        '356a9085a1bc5144aeb19c7eb0bb21ab446ad26d24074e55be0b5c901b64510a')
-    ASSET_INITRAMFS = Asset(
-        ASSET_URL + 'rock-5b-plus-initramfs.cpio.gz',
-        '61167f83a4dad3de82a7f91a3cd00aaf5aa31210b8e00be8ebdd2cd77138b520')
-    ASSET_FIRMWARE_DISK = Asset(
-        ASSET_URL + 'rock-5b-plus-rsdk-b2-linux.raw.xz',
-        'f63953e48e830354f5f31e90382f1e1171b919d20aaa737ac20a1d5070759342')
+    ASSET_IMAGES = Asset(
+        ('https://github.com/processmission/qemu-machine-images/releases/'
+         'download/v1.5.0/aarch64-rock-5b-plus-v1.5.0.tar.zst'),
+        'ae8e0f42b9c51d06d2249bd05bca62120eb6f4ba1db46e6edc7d8373b0304cf6')
 
     KERNEL_COMMAND_LINE = (
         'console=ttyS2,1500000n8 '
-        'earlycon=uart8250,mmio32,0xfeb50000,1500000n8 '
-        'keep_bootcon loglevel=8 rdinit=/init'
+        # The generated UART node has a fixed frequency but no CRU clocks.
+        'earlycon clk_ignore_unused '
+        'loglevel=7 rdinit=/init'
     )
 
     def setUp(self):
@@ -39,12 +31,21 @@ class Rock5BPlusMachine(LinuxKernelTest):
     def add_common_args(self):
         self.vm.add_args(
             '-accel', 'tcg',
+            # Allow the SDK's console bursts to drain without FIFO overruns.
+            '-global', 'dw8250.fifo-size=64',
             '-smp', '1',
             '-m', '1G',
             '-display', 'none',
             '-monitor', 'none',
             '-no-reboot',
         )
+
+    def prepare_images(self):
+        archive_path = self.uncompress(
+            self.ASSET_IMAGES,
+            target='aarch64-rock-5b-plus-v1.5.0.tar',
+            format='zstd')
+        self.archive_extract(archive_path, format='tar')
 
     def wait_for_linux_shell(self):
         self.wait_for_console_pattern('Linux version 6.1.43-15-rk2312')
@@ -56,12 +57,15 @@ class Rock5BPlusMachine(LinuxKernelTest):
             self, 'uname -r', '6.1.43-15-rk2312')
 
     def test_aarch64_rock5b_plus_direct_linux_boot(self):
-        kernel_path = self.ASSET_KERNEL.fetch()
-        initramfs_path = self.ASSET_INITRAMFS.fetch()
+        self.prepare_images()
+        kernel_path = self.scratch_file('images', 'Image')
+        initramfs_path = self.scratch_file('images', 'rootfs.cpio.gz')
+        dtb_path = self.scratch_file('images', 'rock-5b-plus.dtb')
 
         self.add_common_args()
         self.vm.add_args(
             '-kernel', kernel_path,
+            '-dtb', dtb_path,
             '-initrd', initramfs_path,
             '-append', self.KERNEL_COMMAND_LINE,
         )
@@ -70,9 +74,8 @@ class Rock5BPlusMachine(LinuxKernelTest):
         self.wait_for_linux_shell()
 
     def test_aarch64_rock5b_plus_firmware_linux_boot(self):
-        disk_path = self.uncompress(
-            self.ASSET_FIRMWARE_DISK,
-            target='rock-5b-plus-rsdk-b2-linux.raw')
+        self.prepare_images()
+        disk_path = self.scratch_file('images', 'rock-5b-plus-linux.raw')
 
         self.add_common_args()
         self.vm.add_args(

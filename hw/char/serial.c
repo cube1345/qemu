@@ -107,6 +107,7 @@
 #define UART_FCR_FE         0x01    /* FIFO Enable */
 
 #define MAX_XMIT_RETRY      4
+#define ZERO_DIVISOR_BAUD   3500
 
 static void serial_receive1(void *opaque, const uint8_t *buf, int size);
 static void serial_xmit(SerialState *s);
@@ -224,14 +225,20 @@ static void serial_update_parameters(SerialState *s)
     frame_size += data_bits + stop_bits;
     if (clock_has_source(s->uartclk)) {
         s->baudbase = clock_get_hz(s->uartclk) / 16;
-        s->frame_ticks = 16ULL * s->divider * frame_size;
-        if (!s->baudbase || !s->divider) {
+        if (!s->baudbase) {
+            s->frame_ticks = 0;
             s->char_transmit_time = 0;
             return;
         }
+        s->frame_ticks = 16ULL * s->divider * frame_size;
+        if (!s->divider) {
+            /* A zero-length frame would leave guests polling TEMT forever. */
+            s->frame_ticks = DIV_ROUND_UP(clock_get_hz(s->uartclk) *
+                                          (uint64_t)frame_size,
+                                          ZERO_DIVISOR_BAUD);
+        }
     }
-    /* Zero divisor should give about 3500 baud */
-    speed = (s->divider == 0) ? 3500 : (float) s->baudbase / s->divider;
+    speed = s->divider ? (float)s->baudbase / s->divider : ZERO_DIVISOR_BAUD;
     ssp.speed = speed;
     ssp.parity = parity;
     ssp.data_bits = data_bits;
