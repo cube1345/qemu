@@ -13,7 +13,7 @@ class Rock5BPlusMachine(LinuxKernelTest):
     ASSET_IMAGES = Asset(
         ('https://github.com/processmission/qemu-machine-images/releases/'
          'download/v1.5.0/aarch64-rock-5b-plus-v1.5.0.tar.zst'),
-        'ae8e0f42b9c51d06d2249bd05bca62120eb6f4ba1db46e6edc7d8373b0304cf6')
+        '64a6dfe634e372e8426be6b9867e469572e981b48ae7d86f5ec51d1b156ffac8')
 
     KERNEL_COMMAND_LINE = (
         'console=ttyS2,1500000n8 '
